@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TVM Internacional - Transmissão ao Vivo</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #0a0a0a;
+            color: white;
+            font-family: Arial, sans-serif;
+        }
+        
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 15px 0;
+            border-bottom: 2px solid #FF6B00;
+            margin-bottom: 20px;
+        }
+        
+        .logo {
+            color: #FF6B00;
+            font-size: 24px;
+            font-weight: bold;
+        }
+        
+        .back-btn {
+            background: #FF6B00;
+            color: white;
+            padding: 8px 15px;
+            border-radius: 5px;
+            text-decoration: none;
+        }
+        
+        .title {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        
+        .live-badge {
+            background: red;
+            color: white;
+            padding: 5px 15px;
+            border-radius: 15px;
+            display: inline-block;
+            margin: 10px 0;
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+        
+        .player-container {
+            position: relative;
+            background: black;
+            border-radius: 10px;
+            overflow: hidden;
+            margin-bottom: 15px;
+        }
+        
+        video {
+            width: 100%;
+            display: block;
+        }
+        
+        .loading {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+        
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 4px solid rgba(255, 255, 255, 0.1);
+            border-top: 4px solid #FF6B00;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin: 15px 0;
+        }
+        
+        .btn {
+            flex: 1;
+            padding: 10px;
+            background: #333;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        
+        .btn-primary {
+            background: #FF6B00;
+        }
+        
+        .status {
+            background: #222;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        
+        .error {
+            background: #330000;
+            color: #ff6b6b;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div class="logo">TVM Internacional</div>
+            <a href="index.html" class="back-btn">← Voltar</a>
+        </div>
+        
+        <div class="title">
+            <h1>Transmissão ao Vivo</h1>
+            <div class="live-badge">● AO VIVO</div>
+            <p>Televisão de Moçambique</p>
+        </div>
+        
+        <div class="player-container">
+            <div class="loading" id="loading">
+                <div class="spinner"></div>
+                <p id="loadingText">Conectando...</p>
+            </div>
+            
+            <video id="videoPlayer" controls playsinline preload="auto">
+                Seu navegador não suporta a reprodução de vídeo.
+            </video>
+        </div>
+        
+        <div class="controls">
+            <button class="btn btn-primary" id="playBtn">▶ Reproduzir</button>
+            <button class="btn" id="pauseBtn">⏸ Pausar</button>
+            <button class="btn" id="muteBtn">🔊 Som</button>
+            <button class="btn" id="fullscreenBtn">⛶ Tela Cheia</button>
+        </div>
+        
+        <div class="status" id="status">
+            Status: <span id="statusText">Carregando...</span>
+        </div>
+        
+        <div class="error" id="error">
+            <span id="errorText"></span>
+            <button class="btn btn-primary" id="retryBtn">Tentar Novamente</button>
+        </div>
+    </div>
+    
+    <script>
+        // Usar proxy inteligente
+        const PROXY_URL = 'proxy-smart.php';
+        
+        const videoPlayer = document.getElementById('videoPlayer');
+        const loading = document.getElementById('loading');
+        const loadingText = document.getElementById('loadingText');
+        const statusText = document.getElementById('statusText');
+        const error = document.getElementById('error');
+        const errorText = document.getElementById('errorText');
+        
+        let hls = null;
+        
+        async function initPlayer() {
+            try {
+                showLoading('Conectando...');
+                hideError();
+                
+                // Carregar HLS.js
+                if (!window.Hls) {
+                    await loadScript('https://cdn.jsdelivr.net/npm/hls.js@1.1.0/dist/hls.min.js');
+                }
+                
+                if (Hls.isSupported()) {
+                    await initHls();
+                } else if (videoPlayer.canPlayType('application/vnd.apple.mpegurl')) {
+                    await initNative();
+                } else {
+                    throw new Error('Navegador não suporta HLS');
+                }
+                
+            } catch (err) {
+                showError(err.message);
+            }
+        }
+        
+        async function initHls() {
+            return new Promise((resolve, reject) => {
+                if (hls) hls.destroy();
+                
+                hls = new Hls({
+                    enableWorker: false,
+                    debug: false,
+                    xhrSetup: function(xhr, url) {
+                        // Garantir que todas as requisições sejam através do proxy
+                        console.log('HLS tentando carregar:', url);
+                    }
+                });
+                
+                hls.on(Hls.Events.MANIFEST_PARSED, () => {
+                    hideLoading();
+                    updateStatus('Transmissão carregada');
+                    videoPlayer.play().catch(() => {
+                        updateStatus('Clique em Reproduzir');
+                    });
+                    resolve();
+                });
+                
+                hls.on(Hls.Events.ERROR, (event, data) => {
+                    console.error('HLS Error:', data);
+                    
+                    if (data.fatal) {
+                        switch(data.type) {
+                            case Hls.ErrorTypes.NETWORK_ERROR:
+                                hls.startLoad();
+                                break;
+                            default:
+                                reject(new Error('Erro no stream'));
+                                break;
+                        }
+                    }
+                });
+                
+                // Carregar via proxy
+                hls.loadSource(PROXY_URL + '?t=' + Date.now());
+                hls.attachMedia(videoPlayer);
+            });
+        }
+        
+        async function initNative() {
+            return new Promise((resolve, reject) => {
+                videoPlayer.src = PROXY_URL + '?t=' + Date.now();
+                
+                videoPlayer.addEventListener('loadedmetadata', () => {
+                    hideLoading();
+                    updateStatus('Transmissão carregada');
+                    videoPlayer.play().catch(() => {
+                        updateStatus('Clique em Reproduzir');
+                    });
+                    resolve();
+                }, { once: true });
+                
+                videoPlayer.addEventListener('error', () => {
+                    reject(new Error('Erro ao carregar vídeo'));
+                }, { once: true });
+            });
+        }
+        
+        function updateStatus(text) {
+            statusText.textContent = text;
+        }
+        
+        function showLoading(text) {
+            loadingText.textContent = text;
+            loading.style.display = 'flex';
+        }
+        
+        function hideLoading() {
+            loading.style.display = 'none';
+        }
+        
+        function showError(message) {
+            errorText.textContent = message;
+            error.style.display = 'block';
+        }
+        
+        function hideError() {
+            error.style.display = 'none';
+        }
+        
+        function loadScript(url) {
+            return new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = url;
+                script.onload = resolve;
+                script.onerror = reject;
+                document.head.appendChild(script);
+            });
+        }
+        
+        // Controles
+        document.getElementById('playBtn').addEventListener('click', () => {
+            videoPlayer.play();
+        });
+        
+        document.getElementById('pauseBtn').addEventListener('click', () => {
+            videoPlayer.pause();
+        });
+        
+        document.getElementById('muteBtn').addEventListener('click', () => {
+            videoPlayer.muted = !videoPlayer.muted;
+        });
+        
+        document.getElementById('fullscreenBtn').addEventListener('click', () => {
+            if (!document.fullscreenElement) {
+                videoPlayer.requestFullscreen();
+            } else {
+                document.exitFullscreen();
+            }
+        });
+        
+        document.getElementById('retryBtn').addEventListener('click', () => {
+            initPlayer();
+        });
+        
+        // Iniciar
+        document.addEventListener('DOMContentLoaded', initPlayer);
+    </script>
+</body>
+</html>

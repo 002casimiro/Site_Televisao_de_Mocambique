@@ -1,0 +1,18 @@
+# site_tvm/.htaccess
+RewriteEngine On
+RewriteBase /site_tvm/
+
+# Remove "index.php" da URL
+RewriteCond %{THE_REQUEST} /index\.php [NC]
+RewriteRule ^index\.php(?:/(.*))?$ /$1 [R=301,L,NC]
+
+# Redireciona para index.php internamente
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ index.php?/$1 [L,QSA]
+
+# Segurança: impede acesso direto a arquivos sensíveis
+<FilesMatch "\.(htaccess|htpasswd|ini|log|sh|inc|bak|sql)$">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
